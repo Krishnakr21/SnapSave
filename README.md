@@ -1,4 +1,4 @@
-# SnapSave — Instagram Media Downloader
+# 🚀 SnapSave — Instagram Media Downloader
 
 A modern, full-stack Instagram media downloader built with **Next.js 14** and a **Go** backend engine. Download Instagram Reels, Posts, IGTV Videos, Profile Pictures, and Audio/MP3 in original quality.
 
