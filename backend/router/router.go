@@ -1,3 +1,4 @@
+// Package router configures HTTP routing for the API
 package router
 
 import (
