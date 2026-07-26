@@ -1,3 +1,4 @@
+// Package handlers provides HTTP request handlers for media operations
 package handlers
 
 import (
