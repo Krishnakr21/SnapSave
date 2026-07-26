@@ -1,3 +1,4 @@
+// Package models defines data structures for media items
 package models
 
 type ExtractRequest struct {
