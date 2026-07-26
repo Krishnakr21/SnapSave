@@ -304,8 +304,8 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                     poster={cleanImgUrl(media.slides ? media.slides[activeSlideIndex]?.thumb : media.authorAvatar)}
                     controls
                     preload="metadata"
-                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
+                    {...({ referrerPolicy: 'no-referrer' } as React.HTMLAttributes<HTMLVideoElement>)}
                   />
                   <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold flex items-center space-x-1.5 pointer-events-none">
                     <Film className="w-3.5 h-3.5 text-brand-400" />
