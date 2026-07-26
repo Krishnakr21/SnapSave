@@ -288,7 +288,7 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                   <audio
                     controls
                     preload="metadata"
-                    src={cleanImgUrl(media.qualityOptions[0]?.URL || media.slides?.[0]?.url)}
+                    src={cleanImgUrl(media.qualityOptions[0]?.url || media.slides?.[0]?.url)}
                     className="w-full rounded-xl accent-brand-500"
                   />
 
@@ -300,7 +300,7 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
               ) : media.type === 'reel' || media.type === 'video' || (media.slides && media.slides[activeSlideIndex]?.type === 'video') ? (
                 <div className="relative w-full max-w-sm aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-2xl">
                   <video
-                    src={cleanImgUrl(media.slides ? media.slides[activeSlideIndex]?.url : media.qualityOptions[0]?.URL)}
+                    src={cleanImgUrl(media.slides ? media.slides[activeSlideIndex]?.url : media.qualityOptions[0]?.url)}
                     poster={cleanImgUrl(media.slides ? media.slides[activeSlideIndex]?.thumb : media.authorAvatar)}
                     controls
                     preload="metadata"
