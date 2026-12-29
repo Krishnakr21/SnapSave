@@ -15,6 +15,8 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
   const [isParsing, setIsParsing] = useState(false);
   const [parseStep, setParseStep] = useState(0);
   const [parsedMedia, setParsedMedia] = useState<MediaItem | null>(null);
+  // The list a highlight was opened from, so visitors can go back to it
+  const [highlightList, setHighlightList] = useState<MediaItem | null>(null);
   const [errorState, setErrorState] = useState<{ code: string; message: string } | null>(null);
 
   // Set when a finished lookup switches the tab itself, so its result is kept
@@ -28,6 +30,7 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
     }
     setUrlInput('');
     setParsedMedia(null);
+    setHighlightList(null);
     setErrorState(null);
     setIsParsing(false);
   }, [activeTab]);
@@ -66,7 +69,7 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
     return null;
   };
 
-  const handleStartParsing = async (customUrl?: string) => {
+  const handleStartParsing = async (customUrl?: string, fromHighlightList = false) => {
     const targetInput = (customUrl || urlInput).trim();
     const validationError = validateInput(targetInput);
 
@@ -107,6 +110,9 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
           setActiveTab(data.media.redirectTo);
         }
         setParsedMedia(data.media);
+        if (!fromHighlightList) {
+          setHighlightList(data.media.highlights?.length && !data.media.slides?.length ? data.media : null);
+        }
       } else {
         setErrorState({
           code: data.errorCode || 'ERR_UNAVAILABLE',
@@ -299,13 +305,28 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
           />
         )}
 
+        {highlightList && highlightList !== parsedMedia && !isParsing && (
+          <button
+            onClick={() => {
+              setErrorState(null);
+              setParsedMedia(highlightList);
+            }}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-200 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all"
+          >
+            ← All highlights by @{highlightList.authorHandle}
+          </button>
+        )}
+
         {/* Display Parsed Media Result Card */}
         {parsedMedia && !isParsing && (
           <MediaResultCard
+            key={parsedMedia.id}
             media={parsedMedia}
+            onOpenHighlight={(id) => handleStartParsing(`https://www.instagram.com/stories/highlights/${id}/`, true)}
             activeTab={activeTab}
             onReset={() => {
               setParsedMedia(null);
+              setHighlightList(null);
               setUrlInput('');
               setErrorState(null);
             }}

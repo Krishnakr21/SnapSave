@@ -2,16 +2,20 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"snapsave-backend/models"
@@ -127,106 +131,134 @@ func newMediaClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// maxTempFileBytes caps what one conversion may write to the server's disk.
+const maxTempFileBytes = 1 << 30
+
+// saveToTemp stores an allowed media file on disk so FFmpeg can read it.
+// FFmpeg is never given the address itself, which would skip the host check.
+func saveToTemp(ctx context.Context, mediaURL, dir, name string) (string, error) {
+	resp, err := getMedia(ctx, newMediaClient(120*time.Second), mediaURL, "")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	path := filepath.Join(dir, name)
+	file, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	written, err := io.Copy(file, io.LimitReader(resp.Body, maxTempFileBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if written > maxTempFileBytes {
+		return "", errors.New("file is too large to convert")
+	}
+	return path, nil
+}
+
+// getMedia requests a media file. byteRange is a browser's Range header, sent
+// when someone seeks in a preview, or empty for the whole file.
+func getMedia(ctx context.Context, client *http.Client, mediaURL, byteRange string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", mediaURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		resp.Body.Close()
+		return nil, fmt.Errorf("media server returned status %d", resp.StatusCode)
+	}
+	return resp, nil
+}
+
+// convertWithFFmpeg makes an MP3 from a video or, when soundURL is set, joins
+// a video with its separate sound without re-encoding either of them.
+func convertWithFFmpeg(ctx context.Context, dir, mediaURL, soundURL string) (string, error) {
+	var video, sound string
+	var videoErr, soundErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() { defer wg.Done(); video, videoErr = saveToTemp(ctx, mediaURL, dir, "input") }()
+	if soundURL != "" {
+		wg.Add(1)
+		go func() { defer wg.Done(); sound, soundErr = saveToTemp(ctx, soundURL, dir, "sound") }()
+	}
+	wg.Wait()
+	if err := errors.Join(videoErr, soundErr); err != nil {
+		return "", err
+	}
+
+	args := []string{"-nostdin", "-v", "error", "-y", "-i", video}
+	out := filepath.Join(dir, "out.mp3")
+	if soundURL != "" {
+		out = filepath.Join(dir, "out.mp4")
+		args = append(args, "-i", sound, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", out)
+	} else {
+		args = append(args, "-vn", "-acodec", "libmp3lame", "-b:a", "320k", "-ar", "44100", "-ac", "2", out)
+	}
+
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		ffmpeg = "/opt/homebrew/bin/ffmpeg"
+	}
+	if output, err := exec.CommandContext(ctx, ffmpeg, args...).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("ffmpeg: %w: %s", err, output)
+	}
+	return out, nil
+}
+
 func (h *MediaHandler) DirectDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	fileURL := r.URL.Query().Get("url")
-	filename := sanitizeFilename(r.URL.Query().Get("filename"))
+	query := r.URL.Query()
+	fileURL, soundURL := query.Get("url"), query.Get("audio")
+	filename := sanitizeFilename(query.Get("filename"))
 
 	if fileURL == "" {
 		http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Missing url query parameter."}`, http.StatusBadRequest)
 		return
 	}
-	if parsed, err := url.Parse(fileURL); err != nil || !isAllowedMediaURL(parsed) {
-		http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Invalid download URL."}`, http.StatusBadRequest)
-		return
-	}
-
-	isAudioMP3 := strings.HasSuffix(strings.ToLower(filename), ".mp3") || r.URL.Query().Get("format") == "mp3" || r.URL.Query().Get("type") == "audio"
-
-	if isAudioMP3 {
-		ffmpegPath, err := exec.LookPath("ffmpeg")
-		if err != nil || ffmpegPath == "" {
-			ffmpegPath = "/opt/homebrew/bin/ffmpeg"
-		}
-
-		client := newMediaClient(120 * time.Second)
-		req, err := http.NewRequest("GET", fileURL, nil)
-		if err == nil {
-			req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-			resp, reqErr := client.Do(req)
-			if reqErr == nil && resp.StatusCode == http.StatusOK {
-				defer resp.Body.Close()
-
-				tmpIn, tmpErr := os.CreateTemp("", "snapsave_input_*.mp4")
-				if tmpErr == nil {
-					tmpInPath := tmpIn.Name()
-					defer os.Remove(tmpInPath)
-
-					_, _ = io.Copy(tmpIn, resp.Body)
-					tmpIn.Close()
-
-					tmpOut, tmpOutErr := os.CreateTemp("", "snapsave_out_*.mp3")
-					if tmpOutErr == nil {
-						tmpOutPath := tmpOut.Name()
-						defer os.Remove(tmpOutPath)
-						tmpOut.Close()
-
-						cmd := exec.Command(ffmpegPath,
-							"-y",
-							"-i", tmpInPath,
-							"-vn",
-							"-acodec", "libmp3lame",
-							"-ab", "320k",
-							"-ar", "44100",
-							"-ac", "2",
-							tmpOutPath,
-						)
-
-						if runErr := cmd.Run(); runErr == nil {
-							outBytes, readErr := os.ReadFile(tmpOutPath)
-							if readErr == nil && len(outBytes) > 0 {
-								w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-								w.Header().Set("Content-Type", "audio/mpeg")
-								w.Header().Set("Content-Length", fmt.Sprintf("%d", len(outBytes)))
-								w.Header().Set("Cache-Control", "no-cache")
-								w.WriteHeader(http.StatusOK)
-								_, _ = w.Write(outBytes)
-								return
-							}
-						}
-					}
-				}
-			}
+	for _, raw := range []string{fileURL, soundURL} {
+		if parsed, err := url.Parse(raw); raw != "" && (err != nil || !isAllowedMediaURL(parsed)) {
+			http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Invalid download URL."}`, http.StatusBadRequest)
+			return
 		}
 	}
-
-	req, err := http.NewRequestWithContext(r.Context(), "GET", fileURL, nil)
-	if err != nil {
-		http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Invalid download target."}`, http.StatusBadRequest)
+	if query.Get("inline") == "1" {
+		h.sendPreview(w, r, fileURL)
 		return
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 
-	client := newMediaClient(0)
-	resp, err := client.Do(req)
-	if err != nil {
-		http.Error(w, `{"success":false,"errorCode":"ERR_UNAVAILABLE","message":"Unable to connect to the media source."}`, http.StatusBadGateway)
+	if isMP3 := strings.HasSuffix(strings.ToLower(filename), ".mp3"); isMP3 || soundURL != "" {
+		if isMP3 {
+			soundURL = ""
+		}
+		h.sendConverted(w, r, fileURL, soundURL)
 		return
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	resp, err := getMedia(r.Context(), newMediaClient(0), fileURL, "")
+	if err != nil {
 		http.Error(w, `{"success":false,"errorCode":"ERR_UNAVAILABLE","message":"Failed to fetch file stream from source."}`, http.StatusBadGateway)
 		return
 	}
+	defer resp.Body.Close()
 
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		lower := strings.ToLower(filename)
 		switch {
-		case strings.HasSuffix(lower, ".mp3"):
-			contentType = "audio/mpeg"
 		case strings.HasSuffix(lower, ".jpg"), strings.HasSuffix(lower, ".jpeg"):
 			contentType = "image/jpeg"
 		case strings.HasSuffix(lower, ".png"):
@@ -235,14 +267,71 @@ func (h *MediaHandler) DirectDownload(w http.ResponseWriter, r *http.Request) {
 			contentType = "video/mp4"
 		}
 	}
-
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Content-Type", contentType)
 	if resp.ContentLength > 0 {
 		w.Header().Set("Content-Length", fmt.Sprintf("%d", resp.ContentLength))
 	}
 
 	io.Copy(w, resp.Body)
+}
+
+// sendPreview shows media inside the page. Instagram's servers refuse to let
+// browsers play their files on other websites, so previews come through here.
+func (h *MediaHandler) sendPreview(w http.ResponseWriter, r *http.Request, mediaURL string) {
+	resp, err := getMedia(r.Context(), newMediaClient(0), mediaURL, r.Header.Get("Range"))
+	if err != nil {
+		http.Error(w, "Preview unavailable.", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	contentType := resp.Header.Get("Content-Type")
+	if !strings.HasPrefix(contentType, "video/") && !strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "audio/") {
+		http.Error(w, "Preview unavailable.", http.StatusBadGateway)
+		return
+	}
+	for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+		if value := resp.Header.Get(name); value != "" {
+			w.Header().Set(name, value)
+		}
+	}
+	w.Header().Set("Content-Disposition", "inline")
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, resp.Body)
+}
+
+func (h *MediaHandler) sendConverted(w http.ResponseWriter, r *http.Request, mediaURL, soundURL string) {
+	fail := func(err error) {
+		log.Printf("conversion failed: %v", err)
+		http.Error(w, `{"success":false,"errorCode":"ERR_UNAVAILABLE","message":"Unable to prepare this file. Please try again."}`, http.StatusBadGateway)
+	}
+	dir, err := os.MkdirTemp("", "snapsave_*")
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer os.RemoveAll(dir)
+
+	path, err := convertWithFFmpeg(r.Context(), dir, mediaURL, soundURL)
+	if err != nil {
+		fail(err)
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer file.Close()
+
+	w.Header().Set("Content-Type", "audio/mpeg")
+	if soundURL != "" {
+		w.Header().Set("Content-Type", "video/mp4")
+	}
+	if info, err := file.Stat(); err == nil {
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
+	}
+	io.Copy(w, file)
 }
 
 func (h *MediaHandler) Health(w http.ResponseWriter, r *http.Request) {

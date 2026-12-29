@@ -28,6 +28,13 @@ func TestDirectDownloadRejectsOtherHosts(t *testing.T) {
 			if rec.Code != http.StatusBadRequest {
 				t.Errorf("%s as %s: got status %d, want 400", target, name, rec.Code)
 			}
+
+			rec = httptest.NewRecorder()
+			req = httptest.NewRequest("GET", "/api/v1/download?filename="+name+"&url="+url.QueryEscape("https://scontent.cdninstagram.com/a.mp4")+"&audio="+url.QueryEscape(target), nil)
+			(&MediaHandler{}).DirectDownload(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("audio %s as %s: got status %d, want 400", target, name, rec.Code)
+			}
 		}
 	}
 	if reached {
@@ -44,5 +51,14 @@ func TestIsAllowedMediaURL(t *testing.T) {
 		if !isAllowedMediaURL(u) {
 			t.Errorf("%s should be allowed", raw)
 		}
+	}
+}
+
+func TestPreviewRejectsOtherHosts(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/v1/download?inline=1&url="+url.QueryEscape("http://127.0.0.1:1/x"), nil)
+	(&MediaHandler{}).DirectDownload(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("got status %d, want 400", rec.Code)
 	}
 }

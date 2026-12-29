@@ -16,9 +16,9 @@ func SetupRoutes() *http.ServeMux {
 	mediaHandler := handlers.NewMediaHandler(parserService)
 
 	if parserService.HasIGSession() {
-		log.Println("✅ Instagram session configured: Story/Highlights will use full session-based fetching in addition to permalink scraping.")
+		log.Println("✅ Instagram session configured: Story downloads are on.")
 	} else {
-		log.Println("ℹ️  No Instagram session configured (INSTAGRAM_SESSION_ID unset): Story/Highlights will only work via direct permalinks, matching the login-free method most public downloader sites use.")
+		log.Println("ℹ️  No Instagram session configured (INSTAGRAM_SESSION_ID unset): everything works except Story downloads.")
 	}
 
 	mux.HandleFunc("/api/v1/extract", mediaHandler.Extract)

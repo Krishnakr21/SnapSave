@@ -4,10 +4,11 @@ A modern, full-stack Instagram media downloader built with **Next.js 14** and a 
 
 ## Features
 
-- **Reels Downloader** — Download Instagram Reels in original HD/4K quality with real playable video preview
+- **Reels Downloader** — Download Instagram Reels at the largest size Instagram offers, up to 1080p in testing, with a playable preview
 - **Post Downloader** — Download single photos or full carousel albums (mixed photos + videos) at original resolution
 - **IGTV Video Downloader** — Download IGTV and regular video posts in highest available quality
-- **Profile Picture Downloader** — Download HD profile pictures (320×320+) from any public account
+- **Highlights Downloader** — List an account's highlights by username, or open one from its link
+- **Profile Picture Downloader** — Download profile pictures (240×240, the largest shown to signed-out visitors)
 - **Audio/MP3 Extractor** — Extract and convert audio from Reels and Videos to genuine 320kbps MP3
 
 ## Tech Stack
@@ -21,9 +22,9 @@ A modern, full-stack Instagram media downloader built with **Next.js 14** and a 
 
 ### Backend
 - **Go** HTTP server with chi router
-- **yt-dlp** for video extraction
-- **FFmpeg** for audio transcoding
-- Instagram API integration with session-based auth
+- **yt-dlp** as a backup for single videos
+- **FFmpeg** for MP3 conversion and for joining 1080p video with its sound
+- Reads Instagram's public pages, with no account needed
 
 ## Getting Started
 
@@ -43,10 +44,6 @@ cd SnapSave
 # Install frontend dependencies
 npm install
 
-# Set up backend environment
-cp backend/.env.example backend/.env
-# Edit backend/.env with your Instagram session credentials
-
 # Start the backend
 cd backend && go run .
 
@@ -56,7 +53,7 @@ npm run dev
 
 ### Environment Variables
 
-Create `backend/.env`:
+None are required. Instagram only shows stories to signed-in accounts, so story downloads stay off unless these are set for the backend process. Never commit them:
 ```
 INSTAGRAM_SESSION_ID=your_session_id
 INSTAGRAM_CSRF_TOKEN=your_csrf_token

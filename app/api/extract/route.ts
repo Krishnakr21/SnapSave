@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url: targetInput, tool: tool || 'all' }),
-      signal: AbortSignal.timeout(18000), // 18s timeout for yt-dlp / web API extraction
+      signal: AbortSignal.timeout(34000), // one page request (15s) plus the yt-dlp backup (16s)
     });
 
     const data = await goRes.json();

@@ -17,6 +17,15 @@ export interface MediaItem {
     url: string;
     thumb: string;
     resolution?: string;
+    filename?: string;
+    hasAudio?: boolean;
+    bestVideo?: string;
+    bestAudio?: string;
+  }>;
+  highlights?: Array<{
+    id: string;
+    title: string;
+    coverPic: string;
   }>;
   qualityOptions: Array<{
     label: string;
@@ -25,28 +34,45 @@ export interface MediaItem {
     format: string;
     url: string;
     badge?: string;
+    audioUrl?: string;
+    filename?: string;
   }>;
+}
+
+const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=800&auto=format&fit=crop&q=80';
+
+// Previews that Instagram blocks on other websites go through our own server
+const previewUrl = (url?: string) =>
+  url ? `/api/download?inline=1&url=${encodeURIComponent(url.replace(/&amp;/g, '&'))}` : undefined;
+
+// Loads straight from Instagram, and through our server only if that is blocked
+function PreviewImage({ url, ...props }: { url?: string } & React.ImgHTMLAttributes<HTMLImageElement>) {
+  const [useServer, setUseServer] = useState(false);
+  const direct = url ? url.replace(/&amp;/g, '&') : FALLBACK_IMAGE;
+  return (
+    <img
+      {...props}
+      src={useServer ? previewUrl(url) : direct}
+      referrerPolicy="no-referrer"
+      onError={() => url && setUseServer(true)}
+    />
+  );
 }
 
 interface MediaResultCardProps {
   media: MediaItem;
   activeTab?: string;
   onReset: () => void;
+  onOpenHighlight?: (id: string) => void;
 }
 
-export default function MediaResultCard({ media, activeTab = 'all', onReset }: MediaResultCardProps) {
+export default function MediaResultCard({ media, activeTab = 'all', onReset, onOpenHighlight }: MediaResultCardProps) {
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [downloadCompleted, setDownloadCompleted] = useState<string | null>(null);
 
-  // Helper to clean and unescape image URLs
-  const cleanImgUrl = (url?: string) => {
-    if (!url) return 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=800&auto=format&fit=crop&q=80';
-    return url.replace(/&amp;/g, '&');
-  };
-
-  const handleDownload = async (formatLabel: string, rawUrl: string, formatExt: string, customIndex?: number, customFilename?: string) => {
+  const handleDownload = async (formatLabel: string, rawUrl: string, formatExt: string, customIndex?: number, customFilename?: string, audioUrl?: string) => {
     const downloadKey = customIndex !== undefined ? `${formatLabel}-${customIndex}` : formatLabel;
     setDownloadingFormat(downloadKey);
     setDownloadProgress(35);
@@ -55,7 +81,7 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
     if (!safeFilename) {
       safeFilename = `SnapSave_${media.authorHandle}_${formatLabel.replace(/[^a-zA-Z0-9]/g, '_')}.${formatExt.toLowerCase()}`;
     }
-    const downloadApiUrl = `/api/download?url=${encodeURIComponent(rawUrl)}&filename=${encodeURIComponent(safeFilename)}`;
+    const downloadApiUrl = `/api/download?url=${encodeURIComponent(rawUrl)}&filename=${encodeURIComponent(safeFilename)}${audioUrl ? `&audio=${encodeURIComponent(audioUrl)}` : ''}`;
 
     try {
       setDownloadProgress(75);
@@ -85,10 +111,9 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
       {/* Author Bar */}
       <div className="glass-panel rounded-3xl p-6 border border-white/10 shadow-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center space-x-4">
-          <img
-            src={cleanImgUrl(media.authorAvatar)}
+          <PreviewImage
+            url={media.authorAvatar}
             alt={media.author}
-            referrerPolicy="no-referrer"
             className="w-14 h-14 rounded-full ring-2 ring-brand-500/50 object-cover shadow-lg"
           />
           <div>
@@ -111,10 +136,17 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
             <span>{media.likes || 'Highlight Media'}</span>
           </span>
 
+          {!media.slides?.length && media.highlights && (
+            <span className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-brand-500/20 border border-brand-500/30 text-brand-300 font-bold">
+              <Layers className="w-3.5 h-3.5" />
+              <span>{media.comments}</span>
+            </span>
+          )}
+
           {media.slides && media.slides.length > 0 && (
             <span className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-brand-500/20 border border-brand-500/30 text-brand-300 font-bold">
               <Layers className="w-3.5 h-3.5" />
-              <span>{media.slides.length} Items Found</span>
+              <span>{media.slides.length} {media.slides.length === 1 ? 'Item' : 'Items'} Found</span>
             </span>
           )}
 
@@ -127,26 +159,57 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
         </div>
       </div>
 
-      {/* MULTI-ITEM GRID LAYOUT (Full Highlight Album & Media Contents Grid) */}
-      {isMultiItemView ? (
+      {!media.slides?.length && media.highlights ? (
+        /* HIGHLIGHT PICKER: choose which album to open */
+        <div className="space-y-6">
+          <h4 className="text-lg font-bold text-white flex items-center space-x-2">
+            <Layers className="w-5 h-5 text-brand-400" />
+            <span>Choose a highlight to open</span>
+          </h4>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {media.highlights.map((highlight) => (
+              <button
+                key={highlight.id}
+                onClick={() => onOpenHighlight?.(highlight.id)}
+                className="glass-panel rounded-3xl p-4 border border-white/10 hover:border-brand-500/40 transition-all flex flex-col items-center space-y-3"
+              >
+                <PreviewImage
+                  url={highlight.coverPic}
+                  alt=""
+                  className="w-24 h-24 rounded-full object-cover ring-2 ring-brand-500/50"
+                />
+                <span className="text-sm font-bold text-white line-clamp-1">{highlight.title || 'Highlight'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : /* MULTI-ITEM GRID LAYOUT (albums, highlights and stories) */
+      isMultiItemView ? (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
             <h4 className="text-lg font-bold text-white flex items-center space-x-2">
               <Layers className="w-5 h-5 text-brand-400" />
-              <span>Media Album Contents ({media.slides!.length} Photos & Media Available)</span>
+              <span>All items ({media.comments})</span>
             </h4>
-            <span className="text-xs text-emerald-400 font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20">Full Resolution Grid</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
             {media.slides!.map((slide, idx) => {
               const isVideo = slide.type === 'video';
-              const downloadKeyMain = `main-${idx}`;
-              const downloadKeyThumb = `thumb-${idx}`;
-              const isDownloadingMain = downloadingFormat === downloadKeyMain;
-              const isDownloadingThumb = downloadingFormat === downloadKeyThumb;
-              const isCompletedMain = downloadCompleted === downloadKeyMain;
-              const isCompletedThumb = downloadCompleted === downloadKeyThumb;
+              const name = slide.filename || `SnapSave_${media.authorHandle}_${idx + 1}`;
+              const mainLabel = isVideo ? 'video' : 'photo';
+              const isDownloadingMain = downloadingFormat === `${mainLabel}-${idx}`;
+              const isCompletedMain = downloadCompleted === `${mainLabel}-${idx}`;
+              const extras: Array<{ label: string; text: string; url: string; ext: string; file: string }> = [];
+              if (isVideo && slide.bestVideo) {
+                extras.push({ label: 'standard', text: 'Standard MP4 (plays on every device)', url: slide.url, ext: 'MP4', file: `${name}.mp4` });
+              }
+              if (isVideo && slide.hasAudio) {
+                extras.push({ label: 'mp3', text: 'Download MP3', url: slide.url, ext: 'MP3', file: `${name}.mp3` });
+              }
+              if (isVideo && slide.thumb) {
+                extras.push({ label: 'cover', text: 'Download cover (JPG)', url: slide.thumb, ext: 'JPG', file: `${name}_cover.jpg` });
+              }
 
               return (
                 <div
@@ -157,18 +220,19 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                   <div className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-inner flex items-center justify-center">
                     {isVideo ? (
                       <video
-                        src={cleanImgUrl(slide.url)}
-                        poster={cleanImgUrl(slide.thumb || slide.url)}
+                        src={previewUrl(slide.url)}
+                        poster={previewUrl(slide.thumb)}
                         controls
-                        preload="metadata"
-                        className="w-full h-full object-cover"
+                        preload="none"
+                        playsInline
+                        className="w-full h-full object-contain"
                       />
                     ) : (
-                      <img
-                        src={cleanImgUrl(slide.thumb || slide.url)}
-                        alt={`Highlight Item ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      <PreviewImage
+                        url={slide.thumb || slide.url}
+                        alt={`Item ${idx + 1}`}
+                        loading="lazy"
+                        className="w-full h-full object-contain"
                       />
                     )}
 
@@ -198,7 +262,7 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                     {/* Resolution Selector Pill */}
                     <div className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-center text-xs font-mono text-gray-300 font-semibold flex items-center justify-between">
                       <span className="text-gray-400">Resolution</span>
-                      <span className="text-brand-300 font-bold">{slide.resolution || (isVideo ? '1080x1920 HD' : '1080x1920 HD')}</span>
+                      <span className="text-brand-300 font-bold">{slide.resolution || 'Original'}</span>
                     </div>
 
                     {/* Primary Download Button */}
@@ -206,10 +270,12 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                       disabled={isDownloadingMain}
                       onClick={() =>
                         handleDownload(
-                          isVideo ? `Highlight_Video_${idx + 1}` : `Highlight_Photo_${idx + 1}`,
-                          slide.url,
+                          mainLabel,
+                          isVideo && slide.bestVideo ? slide.bestVideo : slide.url,
                           isVideo ? 'MP4' : 'JPG',
-                          idx
+                          idx,
+                          isVideo ? `${name}${slide.bestVideo ? '_best' : ''}.mp4` : `${name}.jpg`,
+                          isVideo && slide.bestVideo ? slide.bestAudio : undefined
                         )
                       }
                       className={`w-full py-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center space-x-2 shadow-lg ${
@@ -238,22 +304,18 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                       )}
                     </button>
 
-                    {/* Secondary Download Button */}
-                    <button
-                      disabled={isDownloadingThumb}
-                      onClick={() =>
-                        handleDownload(
-                          `Highlight_Thumb_${idx + 1}`,
-                          slide.thumb || slide.url,
-                          'JPG',
-                          idx
-                        )
-                      }
-                      className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 font-semibold text-[11px] border border-white/10 transition-colors flex items-center justify-center space-x-1.5"
-                    >
-                      <Download className="w-3 h-3 text-gray-400" />
-                      <span>Download Thumbnail (JPG)</span>
-                    </button>
+                    {/* Other formats of the same item */}
+                    {extras.map((extra) => (
+                      <button
+                        key={extra.label}
+                        disabled={downloadingFormat === `${extra.label}-${idx}`}
+                        onClick={() => handleDownload(extra.label, extra.url, extra.ext, idx, extra.file)}
+                        className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 font-semibold text-[11px] border border-white/10 transition-colors flex items-center justify-center space-x-1.5"
+                      >
+                        {extra.ext === 'MP3' ? <Music className="w-3 h-3 text-gray-400" /> : <Download className="w-3 h-3 text-gray-400" />}
+                        <span>{extra.text}</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               );
@@ -269,10 +331,9 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
               {media.type === 'audio' ? (
                 <div className="relative w-full max-w-sm aspect-square rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-2xl p-6 flex flex-col items-center justify-between">
                   <div className="relative w-28 h-28 rounded-2xl overflow-hidden ring-4 ring-brand-500/40 shadow-2xl mt-2">
-                    <img
-                      src={cleanImgUrl(media.authorAvatar)}
+                    <PreviewImage
+                      url={media.authorAvatar}
                       alt={media.author}
-                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
@@ -288,37 +349,36 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                   <audio
                     controls
                     preload="metadata"
-                    src={cleanImgUrl(media.qualityOptions[0]?.url || media.slides?.[0]?.url)}
+                    src={previewUrl(media.qualityOptions[0]?.url || media.slides?.[0]?.url)}
                     className="w-full rounded-xl accent-brand-500"
                   />
 
                   <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold flex items-center space-x-1.5">
                     <Music className="w-3.5 h-3.5 text-brand-400" />
-                    <span>Real MP3 Sound</span>
+                    <span>MP3</span>
                   </div>
                 </div>
               ) : media.type === 'reel' || media.type === 'video' || (media.slides && media.slides[activeSlideIndex]?.type === 'video') ? (
                 <div className="relative w-full max-w-sm aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-2xl">
                   <video
-                    src={cleanImgUrl(media.slides ? media.slides[activeSlideIndex]?.url : media.qualityOptions[0]?.url)}
-                    poster={cleanImgUrl(media.slides ? media.slides[activeSlideIndex]?.thumb : media.authorAvatar)}
+                    src={previewUrl(media.slides ? media.slides[activeSlideIndex]?.url : media.qualityOptions[0]?.url)}
+                    poster={previewUrl(media.slides ? media.slides[activeSlideIndex]?.thumb : media.authorAvatar)}
                     controls
-                    preload="metadata"
-                    className="w-full h-full object-cover"
-                    {...({ referrerPolicy: 'no-referrer' } as React.HTMLAttributes<HTMLVideoElement>)}
+                    preload="none"
+                    playsInline
+                    className="w-full h-full object-contain"
                   />
                   <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold flex items-center space-x-1.5 pointer-events-none">
                     <Film className="w-3.5 h-3.5 text-brand-400" />
-                    <span>Reel 4K HD Video</span>
+                    <span>Video preview</span>
                   </div>
                 </div>
               ) : (
-                <div className={`relative w-full max-w-sm ${media.type === 'profile' ? 'aspect-square' : 'aspect-[9/16]'} rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-2xl`}>
-                  <img
-                    src={cleanImgUrl(media.slides ? (media.slides[activeSlideIndex]?.url || media.slides[activeSlideIndex]?.thumb) : media.authorAvatar)}
+                <div className={`relative w-full max-w-sm ${media.type === 'profile' ? 'aspect-square' : 'aspect-[4/5]'} rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-2xl`}>
+                  <PreviewImage
+                    url={media.slides ? (media.slides[activeSlideIndex]?.url || media.slides[activeSlideIndex]?.thumb) : media.authorAvatar}
                     alt={media.author}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    className="w-full h-full object-contain"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20" />
 
@@ -326,12 +386,12 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                     {media.type === 'profile' ? (
                       <>
                         <ImageIcon className="w-3.5 h-3.5 text-pink-400" />
-                        <span>HD Profile Picture</span>
+                        <span>Profile picture</span>
                       </>
                     ) : (
                       <>
                         <Film className="w-3.5 h-3.5 text-brand-400" />
-                        <span className="capitalize">{activeTab} HD</span>
+                        <span>Photo preview</span>
                       </>
                     )}
                   </div>
@@ -366,17 +426,21 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset }: M
                           )}
                         </div>
                         <div className="flex items-center space-x-3 text-xs text-gray-400">
-                          <span>Res: {option.resolution}</span>
+                          <span>{option.format === 'MP3' ? 'Quality' : 'Size'}: {option.resolution || 'Original'}</span>
                           <span>•</span>
                           <span>Format: {option.format}</span>
-                          <span>•</span>
-                          <span className="text-gray-300 font-mono">{option.size}</span>
+                          {option.size && (
+                            <>
+                              <span>•</span>
+                              <span className="text-gray-300 font-mono">{option.size}</span>
+                            </>
+                          )}
                         </div>
                       </div>
 
                       <button
                         disabled={isDownloading}
-                        onClick={() => handleDownload(option.label, option.url, option.format, undefined, option.badge)}
+                        onClick={() => handleDownload(option.label, option.url, option.format, undefined, option.filename, option.audioUrl)}
                         className={`px-6 py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center space-x-2 shadow-lg min-w-[160px] ${
                           isCompleted
                             ? 'bg-emerald-500 text-white'

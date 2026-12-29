@@ -3,7 +3,7 @@ package models
 
 type ExtractRequest struct {
 	URL      string `json:"url"`
-	Tool     string `json:"tool,omitempty"`     // "all", "reels", "video", "photo", "story", "audio", "profile", "highlights"
+	Tool     string `json:"tool,omitempty"` // "all", "reels", "video", "photo", "story", "audio", "profile", "highlights"
 	Username string `json:"username,omitempty"`
 }
 
@@ -12,6 +12,10 @@ type Slide struct {
 	URL        string `json:"url"`
 	Thumb      string `json:"thumb"`
 	Resolution string `json:"resolution,omitempty"`
+	Filename   string `json:"filename,omitempty"` // without extension
+	HasAudio   bool   `json:"hasAudio,omitempty"`
+	BestVideo  string `json:"bestVideo,omitempty"` // larger video without sound, joined with BestAudio on download
+	BestAudio  string `json:"bestAudio,omitempty"`
 }
 
 type QualityOption struct {
@@ -21,13 +25,15 @@ type QualityOption struct {
 	Format     string `json:"format"`
 	URL        string `json:"url"`
 	Badge      string `json:"badge,omitempty"`
+	AudioURL   string `json:"audioUrl,omitempty"` // separate sound to join with URL
+	Filename   string `json:"filename,omitempty"`
 }
 
 type HighlightItem struct {
-	ID        string  `json:"id"`
-	Title     string  `json:"title"`
-	CoverPic  string  `json:"coverPic"`
-	Stories   []Slide `json:"stories"`
+	ID       string  `json:"id"`
+	Title    string  `json:"title"`
+	CoverPic string  `json:"coverPic"`
+	Stories  []Slide `json:"stories,omitempty"`
 }
 
 type MediaItem struct {
@@ -56,9 +62,9 @@ type ExtractResponse struct {
 }
 
 type HealthResponse struct {
-	Status             string `json:"status"`
-	Version            string `json:"version"`
-	Service            string `json:"service"`
-	Timestamp          string `json:"timestamp"`
+	Status              string `json:"status"`
+	Version             string `json:"version"`
+	Service             string `json:"service"`
+	Timestamp           string `json:"timestamp"`
 	IGSessionConfigured bool   `json:"igSessionConfigured"` // true if Story/Highlights can use the session-based tray fetch, not just permalink scraping
 }
