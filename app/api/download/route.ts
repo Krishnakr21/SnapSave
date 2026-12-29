@@ -14,42 +14,38 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  // The Go backend decides which hosts may be fetched. Never fetch or redirect
+  // to targetUrl from here: it comes straight from the visitor.
   try {
-    const backendDownloadUrl = `${GO_DOWNLOAD_URL}?url=${encodeURIComponent(targetUrl)}&filename=${encodeURIComponent(filename)}`;
-    const backendRes = await fetch(backendDownloadUrl, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': '*/*',
-      },
-    });
+    const backendRes = await fetch(
+      `${GO_DOWNLOAD_URL}?url=${encodeURIComponent(targetUrl)}&filename=${encodeURIComponent(filename)}`,
+      { cache: 'no-store', signal: req.signal }
+    );
 
-    if (!backendRes.ok) {
-      const cdnRes = await fetch(targetUrl);
-      if (!cdnRes.ok) return NextResponse.redirect(targetUrl);
-      const fileBuffer = await cdnRes.arrayBuffer();
-      const contentType = cdnRes.headers.get('Content-Type') || 'application/octet-stream';
-      return new NextResponse(fileBuffer, {
-        status: 200,
-        headers: {
-          'Content-Type': contentType,
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Cache-Control': 'no-cache',
-        },
-      });
+    if (!backendRes.ok || !backendRes.body) {
+      return NextResponse.json(
+        { success: false, message: 'This file could not be downloaded. Please look up the link again.' },
+        { status: backendRes.status === 400 ? 400 : 502 }
+      );
     }
 
-    const fileBuffer = await backendRes.arrayBuffer();
-    const contentType = backendRes.headers.get('Content-Type') || 'application/octet-stream';
-
-    return new NextResponse(fileBuffer, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Content-Disposition': `attachment; filename="${filename}"`,
-        'Cache-Control': 'no-cache',
-      },
+    const headers = new Headers({
+      'Content-Type': backendRes.headers.get('Content-Type') || 'application/octet-stream',
+      'Content-Disposition':
+        backendRes.headers.get('Content-Disposition') || 'attachment; filename="SnapSave_Download"',
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
     });
+    const length = backendRes.headers.get('Content-Length');
+    if (length) headers.set('Content-Length', length);
+
+    // Pass the file through as it arrives instead of holding it all in memory
+    return new NextResponse(backendRes.body, { status: 200, headers });
   } catch (error) {
-    return NextResponse.redirect(targetUrl);
+    console.error('Download failed:', error);
+    return NextResponse.json(
+      { success: false, message: 'Unable to reach the download server. Please try again later.' },
+      { status: 502 }
+    );
   }
 }

@@ -3,6 +3,7 @@ package services
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -1753,8 +1755,42 @@ func (s *ParserService) ExtractShortcode(rawURL string) string {
 	return ""
 }
 
+// ytDlpTimeout stays under the 18s limit the Next.js proxy waits for, so the
+// visitor gets our error message instead of a generic connection failure.
+const ytDlpTimeout = 16 * time.Second
+
+// normalizeInstagramURL returns a clean https URL, or false when the input is
+// not a link on Instagram itself. Everything handed to yt-dlp goes through it:
+// yt-dlp accepts thousands of sites and treats a leading "-" as an option.
+func normalizeInstagramURL(raw string) (string, bool) {
+	clean := strings.TrimSpace(raw)
+	if !strings.Contains(clean, "://") {
+		clean = "https://" + clean
+	}
+	u, err := url.Parse(clean)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Port() != "" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host != "instagram.com" && !strings.HasSuffix(host, ".instagram.com") && host != "instagr.am" {
+		return "", false
+	}
+	u.Scheme = "https"
+	return u.String(), true
+}
+
 func (s *ParserService) extractWithYtDlp(targetURL string) (*models.MediaItem, string, error) {
-	cmd := exec.Command("yt-dlp", "-j", "--no-playlist", targetURL)
+	safeURL, ok := normalizeInstagramURL(targetURL)
+	if !ok {
+		return nil, "ERR_INVALID_URL", errors.New("Invalid Instagram URL.")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), ytDlpTimeout)
+	defer cancel()
+
+	// "b" asks for a file that already has video and audio together. The
+	// default picks separate streams, which come back without a single URL.
+	cmd := exec.CommandContext(ctx, "yt-dlp", "--ignore-config", "-j", "--no-playlist", "-f", "b/bv*", "--", safeURL)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

@@ -3,9 +3,11 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -90,6 +92,41 @@ func sanitizeFilename(name string) string {
 	return clean
 }
 
+// isAllowedMediaURL limits downloads to Instagram's own media servers.
+// Without it this endpoint would fetch any address for anyone, including
+// private services on the machine it runs on.
+func isAllowedMediaURL(u *url.URL) bool {
+	if u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return strings.HasSuffix(host, ".cdninstagram.com") || strings.HasSuffix(host, ".fbcdn.net")
+}
+
+var mediaTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = 20 * time.Second
+	return t
+}()
+
+// newMediaClient takes 0 for no overall limit, used when the file is streamed
+// at the visitor's own speed. A silent server is still dropped after 20s.
+func newMediaClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: mediaTransport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if !isAllowedMediaURL(req.URL) {
+				return errors.New("redirect to a host that is not allowed")
+			}
+			return nil
+		},
+	}
+}
+
 func (h *MediaHandler) DirectDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
@@ -100,7 +137,7 @@ func (h *MediaHandler) DirectDownload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Missing url query parameter."}`, http.StatusBadRequest)
 		return
 	}
-	if !strings.HasPrefix(fileURL, "https://") && !strings.HasPrefix(fileURL, "http://") {
+	if parsed, err := url.Parse(fileURL); err != nil || !isAllowedMediaURL(parsed) {
 		http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Invalid download URL."}`, http.StatusBadRequest)
 		return
 	}
@@ -113,7 +150,7 @@ func (h *MediaHandler) DirectDownload(w http.ResponseWriter, r *http.Request) {
 			ffmpegPath = "/opt/homebrew/bin/ffmpeg"
 		}
 
-		client := &http.Client{Timeout: 120 * time.Second}
+		client := newMediaClient(120 * time.Second)
 		req, err := http.NewRequest("GET", fileURL, nil)
 		if err == nil {
 			req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
@@ -164,14 +201,14 @@ func (h *MediaHandler) DirectDownload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	req, err := http.NewRequest("GET", fileURL, nil)
+	req, err := http.NewRequestWithContext(r.Context(), "GET", fileURL, nil)
 	if err != nil {
 		http.Error(w, `{"success":false,"errorCode":"ERR_INVALID_INPUT","message":"Invalid download target."}`, http.StatusBadRequest)
 		return
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := newMediaClient(0)
 	resp, err := client.Do(req)
 	if err != nil {
 		http.Error(w, `{"success":false,"errorCode":"ERR_UNAVAILABLE","message":"Unable to connect to the media source."}`, http.StatusBadGateway)

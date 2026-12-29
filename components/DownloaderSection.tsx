@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, Clipboard, X, ArrowRight, Loader2, Sparkles, CheckCircle2 } from 'lucide-react';
 import MediaResultCard, { MediaItem } from './MediaResultCard';
 import ErrorStateCard from './ErrorStateCard';
@@ -17,8 +17,15 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
   const [parsedMedia, setParsedMedia] = useState<MediaItem | null>(null);
   const [errorState, setErrorState] = useState<{ code: string; message: string } | null>(null);
 
+  // Set when a finished lookup switches the tab itself, so its result is kept
+  const keepResultOnTabChange = useRef(false);
+
   // Automatically refresh and clear input state whenever tool tab changes
   useEffect(() => {
+    if (keepResultOnTabChange.current) {
+      keepResultOnTabChange.current = false;
+      return;
+    }
     setUrlInput('');
     setParsedMedia(null);
     setErrorState(null);
@@ -96,6 +103,7 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
       if (data.success && data.media) {
         // Handle auto-redirection (e.g. Video URL points to Photo)
         if (data.media.redirectTo && data.media.redirectTo !== activeTab) {
+          keepResultOnTabChange.current = true;
           setActiveTab(data.media.redirectTo);
         }
         setParsedMedia(data.media);
