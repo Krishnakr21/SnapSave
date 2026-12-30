@@ -157,7 +157,7 @@ func (s *ParserService) ParseHighlights(input string) (*models.MediaItem, string
 		if !reDigitsOnly.MatchString(id) {
 			return nil, "ERR_INVALID_URL", errors.New("Invalid Instagram highlight link.")
 		}
-		return s.fetchPublicHighlight(id)
+		return s.fetchHighlight(id)
 	}
 
 	user, code, err := s.fetchPublicProfile(s.extractUsername(input))

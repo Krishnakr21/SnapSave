@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:backend": "cd backend && go run .",
+    "connect-instagram": "cd backend && go run . connect",
     "build": "next build",
     "start": "next start"
   },

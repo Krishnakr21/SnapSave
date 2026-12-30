@@ -11,6 +11,15 @@ import (
 )
 
 func main() {
+	loadSettings(settingsFile)
+	if len(os.Args) > 1 && os.Args[1] == "connect" {
+		if err := connectAccount(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "Not connected:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8085"

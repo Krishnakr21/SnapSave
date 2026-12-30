@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,13 +45,16 @@ type YtDlpOutput struct {
 type ParserService struct {
 	client *http.Client
 
-	// Optional Instagram session credentials, used for Stories only. Instagram
-	// does not show stories to signed-out visitors; everything else is read
-	// from public pages. Set these via environment variables to enable stories:
+	// Optional Instagram session credentials. Instagram does not show signed-out
+	// visitors any stories, or the highlights of accounts that are not verified.
+	// Everything else is read from public pages. Set with "go run . connect" or
+	// environment variables:
 	//   INSTAGRAM_SESSION_ID, INSTAGRAM_CSRF_TOKEN, INSTAGRAM_DS_USER_ID (optional)
 	igSessionID string
 	igCSRFToken string
 	igDSUserID  string
+
+	accountReplies replyCache
 }
 
 func NewParserService() *ParserService {
@@ -79,8 +81,8 @@ func NewParserService() *ParserService {
 	}
 }
 
-// HasIGSession reports whether stories can be fetched. Without it we must not
-// call the private endpoints or invent a result in their place.
+// HasIGSession reports whether an Instagram account is connected. Without it we
+// must not call the private endpoints or invent a result in their place.
 func (s *ParserService) HasIGSession() bool {
 	return s.igSessionID != ""
 }
@@ -272,38 +274,6 @@ func (s *ParserService) extractHighlightID(raw string) string {
 	}
 
 	return ""
-}
-
-// igAuthedGet performs a GET against Instagram's private API using the
-// configured session cookies. Only ever called when hasSession() is true.
-func (s *ParserService) igAuthedGet(url string) ([]byte, int, error) {
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("User-Agent", "Instagram 275.0.0.27.98 Android")
-	req.Header.Set("X-IG-App-ID", "936619743392459")
-
-	cookie := fmt.Sprintf("sessionid=%s", s.igSessionID)
-	if s.igCSRFToken != "" {
-		req.Header.Set("X-CSRFToken", s.igCSRFToken)
-		cookie += fmt.Sprintf("; csrftoken=%s", s.igCSRFToken)
-	}
-	if s.igDSUserID != "" {
-		cookie += fmt.Sprintf("; ds_user_id=%s", s.igDSUserID)
-	}
-	req.Header.Set("Cookie", cookie)
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, resp.StatusCode, err
-	}
-	return body, resp.StatusCode, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -550,4 +520,3 @@ func resolutionOrEmpty(w, h int) string {
 	}
 	return ""
 }
-

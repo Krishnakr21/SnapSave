@@ -52,11 +52,18 @@ npm run dev
 
 ### Environment Variables
 
-None are required. Instagram only shows stories to signed-in accounts, so story downloads stay off unless these are set for the backend process. Never commit them:
+None are required. Instagram does not show signed-out visitors any stories, or the highlights of accounts that are not verified. To turn those on, connect an Instagram account made only for this site (never a personal one, Instagram may block it):
+
+```bash
+npm run connect-instagram
 ```
-INSTAGRAM_SESSION_ID=your_session_id
-INSTAGRAM_CSRF_TOKEN=your_csrf_token
-INSTAGRAM_DS_USER_ID=your_user_id
+
+It asks for the account's `sessionid` cookie and saves it in `backend/.env`, which git ignores. Restart the backend afterwards. On a server, set the same values as environment variables:
+
+```
+INSTAGRAM_SESSION_ID=
+INSTAGRAM_CSRF_TOKEN=
+INSTAGRAM_DS_USER_ID=
 ```
 
 ## Project Structure

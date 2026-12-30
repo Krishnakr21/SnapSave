@@ -48,13 +48,14 @@ type publicMedia struct {
 }
 
 type publicUser struct {
-	PK              string `json:"pk"`
-	Username        string `json:"username"`
-	FullName        string `json:"full_name"`
-	ProfilePicURL   string `json:"profile_pic_url"`
-	IsPrivate       bool   `json:"is_private"`
-	FollowerCount   int64  `json:"follower_count"`
-	LatestReelMedia int64  `json:"latest_reel_media"`
+	PK              json.Number `json:"pk"` // sent as text or as a number
+	Username        string      `json:"username"`
+	FullName        string      `json:"full_name"`
+	ProfilePicURL   string      `json:"profile_pic_url"`
+	IsPrivate       bool        `json:"is_private"`
+	IsVerified      bool        `json:"is_verified"`
+	FollowerCount   int64       `json:"follower_count"`
+	LatestReelMedia int64       `json:"latest_reel_media"`
 	Highlights      struct {
 		Edges []struct {
 			Node struct {
@@ -76,16 +77,6 @@ type publicPost struct {
 	Caption       *struct {
 		Text string `json:"text"`
 	} `json:"caption"`
-}
-
-type publicHighlight struct {
-	Edges []struct {
-		Node struct {
-			Title string        `json:"title"`
-			User  publicUser    `json:"user"`
-			Items []publicMedia `json:"items"`
-		} `json:"node"`
-	} `json:"edges"`
 }
 
 func (s *ParserService) fetchPublicPage(pageURL string) (string, string, error) {
@@ -466,41 +457,4 @@ func (u *publicUser) displayName() string {
 // hasActiveStory is true when the newest story is under 24 hours old.
 func (u *publicUser) hasActiveStory() bool {
 	return u.LatestReelMedia > 0 && time.Since(time.Unix(u.LatestReelMedia, 0)) < 24*time.Hour
-}
-
-// fetchPublicHighlight returns every photo and video in one highlight album.
-func (s *ParserService) fetchPublicHighlight(id string) (*models.MediaItem, string, error) {
-	page, code, err := s.fetchPublicPage(fmt.Sprintf("https://www.instagram.com/stories/highlights/%s/", id))
-	if err != nil {
-		return nil, code, err
-	}
-	return parsePublicHighlight(page, id)
-}
-
-func parsePublicHighlight(page, id string) (*models.MediaItem, string, error) {
-	var data publicHighlight
-	ok, seen := decodeEmbedded(page, "xdt_api__v1__feed__reels_media__connection", &data)
-	if !ok && !seen {
-		return nil, "ERR_UNAVAILABLE", errors.New("Unable to read this highlight. Please try again later.")
-	}
-	if len(data.Edges) == 0 {
-		return nil, "ERR_NO_HIGHLIGHTS", errors.New("This highlight is private or no longer exists.")
-	}
-	node := data.Edges[0].Node
-	slides, options := buildSlides(node.Items, fmt.Sprintf("%s_highlight_%s", node.User.Username, id))
-	if len(slides) == 0 {
-		return nil, "ERR_NO_HIGHLIGHTS", errors.New("This highlight has no photos or videos.")
-	}
-	return &models.MediaItem{
-		ID:             "highlight-" + id,
-		Type:           "highlight",
-		Author:         node.User.displayName(),
-		AuthorAvatar:   node.User.ProfilePicURL,
-		AuthorHandle:   node.User.Username,
-		Title:          fmt.Sprintf("Highlight: %s (%s)", node.Title, countLabel(slides)),
-		Likes:          "Highlight",
-		Comments:       countLabel(slides),
-		Slides:         slides,
-		QualityOptions: options,
-	}, "", nil
 }

@@ -16,9 +16,9 @@ func SetupRoutes() *http.ServeMux {
 	mediaHandler := handlers.NewMediaHandler(parserService)
 
 	if parserService.HasIGSession() {
-		log.Println("✅ Instagram session configured: Story downloads are on.")
+		log.Println("✅ Instagram account connected: stories and all public highlights are on.")
 	} else {
-		log.Println("ℹ️  No Instagram session configured (INSTAGRAM_SESSION_ID unset): everything works except Story downloads.")
+		log.Println("ℹ️  No Instagram account connected: stories and the highlights of unverified accounts are off. Run: npm run connect-instagram")
 	}
 
 	mux.HandleFunc("/api/v1/extract", mediaHandler.Extract)

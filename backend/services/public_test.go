@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"snapsave-backend/models"
 )
 
 type fakeInstagram func(*http.Request) (status int, body string)
@@ -75,17 +77,52 @@ func TestPostErrors(t *testing.T) {
 }
 
 func TestHighlight(t *testing.T) {
-	item, _, err := parsePublicHighlight(page(t, `{"xdt_api__v1__feed__reels_media__connection":{"edges":[{"node":{"title":"Moon","user":{"username":"nasa"},"items":[
+	item, _, err := openHighlight(t, "", false, page(t, `{"xdt_api__v1__feed__reels_media__connection":{"edges":[{"node":{"title":"Moon","user":{"username":"nasa"},"items":[
 		{"media_type":1,"image_versions2":{"candidates":[{"url":"https://i/1","width":1024,"height":1820}]}},
-		{"media_type":2,"has_audio":true,"image_versions2":{"candidates":[{"url":"https://i/2"}]},"video_versions":[{"url":"https://v/2"}]}]}}]}}`), "123")
+		{"media_type":2,"has_audio":true,"image_versions2":{"candidates":[{"url":"https://i/2"}]},"video_versions":[{"url":"https://v/2"}]}]}}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(item.Slides) != 2 || item.Slides[0].Resolution != "1024×1820" || !strings.Contains(item.Title, "Moon") {
 		t.Errorf("got %+v", item)
 	}
-	if _, code, err := parsePublicHighlight(page(t, `{"xdt_api__v1__feed__reels_media__connection":{"edges":[]}}`), "123"); err == nil || code != "ERR_NO_HIGHLIGHTS" {
-		t.Errorf("empty highlight: got %q, %v", code, err)
+}
+
+// openHighlight fetches highlight 123, whose owner is private when private is set.
+func openHighlight(t *testing.T, session string, private bool, publicPage string) (*models.MediaItem, string, error) {
+	t.Helper()
+	reply := `{"reels_media":[],"reels":{"highlight:123":{"title":"Trip","user":{"pk":42,"username":"nasa"},"items":[
+		{"id":"1_42","media_type":1,"image_versions2":{"candidates":[{"url":"https://i/1","width":1080,"height":1920}]}}]}}}`
+	s := &ParserService{igSessionID: session, client: &http.Client{Transport: fakeInstagram(func(r *http.Request) (int, string) {
+		switch {
+		case strings.Contains(r.URL.Path, "reels_media"):
+			if session == "" {
+				t.Error("the account was used although none is connected")
+			}
+			return 200, reply
+		case strings.Contains(r.URL.Path, "/highlights/"):
+			return 200, publicPage
+		}
+		return 200, profilePage(t, private, time.Now())
+	})}}
+	return s.fetchHighlight("123")
+}
+
+func TestHighlightHeldBackByInstagram(t *testing.T) {
+	heldBack := page(t, `{"xdt_api__v1__feed__reels_media__connection":{"edges":[]}}`)
+
+	if _, code, err := openHighlight(t, "", false, heldBack); code != "ERR_UNAVAILABLE" || !strings.Contains(err.Error(), "signed-in") {
+		t.Errorf("without an account: got %q, %v", code, err)
+	}
+	item, _, err := openHighlight(t, "test", false, heldBack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(item.Slides) != 1 || !strings.Contains(item.Title, "Trip") || item.AuthorHandle != "nasa" {
+		t.Errorf("with an account: got %+v", item)
+	}
+	if _, code, _ := openHighlight(t, "test", true, heldBack); code != "ERR_PRIVATE" {
+		t.Errorf("private owner: got %q, want ERR_PRIVATE", code)
 	}
 }
 
