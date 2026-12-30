@@ -9,7 +9,7 @@ export default function FaqSection() {
   const faqs = [
     {
       q: 'What is SnapSave and is it free to use?',
-      a: 'SnapSave is a free online Instagram downloader tool that allows you to download Instagram videos, Reels, photos, stories, and IGTV directly to your phone or computer in original High Definition (1080p / 4K) quality. It is 100% free with unlimited downloads.',
+      a: 'SnapSave is a free online Instagram downloader tool that allows you to download Instagram videos, Reels, photos and stories directly to your phone or computer in original High Definition (1080p / 4K) quality. It is 100% free with unlimited downloads.',
     },
     {
       q: 'How do I download Instagram Reels in 4K or 1080p HD?',

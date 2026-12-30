@@ -1,14 +1,13 @@
 # 🚀 SnapSave — Instagram Media Downloader Suite
 
-A modern, full-stack Instagram media downloader built with **Next.js 14** and a **Go** backend engine. Download Instagram Reels, Posts, IGTV Videos, Profile Pictures, and Audio/MP3 in original quality.
+A modern, full-stack Instagram media downloader built with **Next.js 14** and a **Go** backend engine. Download Instagram Reels, Posts, Profile Pictures, and Audio/MP3 in original quality.
 
 ## Features
 
 - **Reels Downloader** — Download Instagram Reels at the largest size Instagram offers, up to 1080p in testing, with a playable preview
 - **Post Downloader** — Download single photos or full carousel albums (mixed photos + videos) at original resolution
-- **IGTV Video Downloader** — Download IGTV and regular video posts in highest available quality
 - **Highlights Downloader** — List an account's highlights by username, or open one from its link
-- **Profile Picture Downloader** — Download profile pictures (240×240, the largest shown to signed-out visitors)
+- **Profile Picture Downloader** — Download profile pictures at up to 640×640 when the account uses the same picture on Threads, otherwise 240×240
 - **Audio/MP3 Extractor** — Extract and convert audio from Reels and Videos to genuine 320kbps MP3
 
 ## Tech Stack

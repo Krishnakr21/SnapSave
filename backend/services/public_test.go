@@ -2,9 +2,22 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
+
+type fakeInstagram func(*http.Request) (status int, body string)
+
+func (f fakeInstagram) RoundTrip(r *http.Request) (*http.Response, error) {
+	status, body := f(r)
+	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+}
 
 func page(t *testing.T, data string) string {
 	t.Helper()
@@ -91,5 +104,88 @@ func TestRejectsBadInputWithoutARequest(t *testing.T) {
 func TestNotFoundPage(t *testing.T) {
 	if !isNotFoundPage(`{"pageID":"httpErrorPage"}`) || isNotFoundPage(`{"pageID":"postPage","x":"httpErrorPage"}`) {
 		t.Error("missing pages are not told apart from real ones")
+	}
+}
+
+func profilePage(t *testing.T, private bool, newest time.Time) string {
+	return page(t, fmt.Sprintf(`{"xig_user_by_username":{"pk":"42","username":"nasa","is_private":%t,"latest_reel_media":%d}}`, private, newest.Unix()))
+}
+
+func TestStories(t *testing.T) {
+	// Instagram sends reels_media as a list next to reels, and pk as a number
+	reply := `{"reels_media":[{"id":42}],"reels":{"42":{"id":42,"items":[
+		{"pk":1,"id":"1_42","media_type":1,"original_width":1080,"original_height":1920,"image_versions2":{"candidates":[{"url":"https://i/1","width":1080,"height":1920}]}},
+		{"pk":2,"id":"2_42","media_type":2,"has_audio":true,"image_versions2":{"candidates":[{"url":"https://i/2"}]},"video_versions":[{"url":"https://v/2","width":720,"height":1280}]}]}},"status":"ok"}`
+	apiCalls := 0
+	service := func(session string, private bool, newest time.Time, status int) *ParserService {
+		return &ParserService{igSessionID: session, client: &http.Client{Transport: fakeInstagram(func(r *http.Request) (int, string) {
+			if strings.Contains(r.URL.Path, "reels_media") {
+				apiCalls++
+				return status, reply
+			}
+			if r.Header.Get("Cookie") != "" {
+				t.Error("the account was used to read a public page")
+			}
+			return 200, profilePage(t, private, newest)
+		})}}
+	}
+	now := time.Now()
+
+	item, _, err := service("test", false, now, 200).ParseStory("https://www.instagram.com/stories/nasa/2/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(item.Slides) != 2 || item.Slides[0].URL != "https://v/2" || !item.Slides[0].HasAudio || item.Slides[1].Resolution != "1080×1920" {
+		t.Errorf("linked story should come first: %+v", item.Slides)
+	}
+
+	apiCalls = 0
+	for name, tc := range map[string]struct {
+		s    *ParserService
+		code string
+	}{
+		"private account": {service("test", true, now, 200), "ERR_PRIVATE"},
+		"nothing active":  {service("test", false, now.Add(-25*time.Hour), 200), "ERR_NO_STORY"},
+		"no session":      {service("", false, now, 200), "ERR_UNAVAILABLE"},
+	} {
+		if _, code, err := tc.s.ParseStory("nasa"); err == nil || code != tc.code {
+			t.Errorf("%s: got %q, %v; want %s", name, code, err, tc.code)
+		}
+	}
+	if apiCalls != 0 {
+		t.Errorf("the account was used %d times when it should not be", apiCalls)
+	}
+	if _, code, _ := service("test", false, now, 403).ParseStory("nasa"); code != "ERR_UNAVAILABLE" {
+		t.Errorf("signed-out account: got %q", code)
+	}
+}
+
+func TestSamePicture(t *testing.T) {
+	draw := func(size int, value func(x, y float64) uint8) image.Image {
+		img := image.NewGray(image.Rect(0, 0, size, size))
+		for y := 0; y < size; y++ {
+			for x := 0; x < size; x++ {
+				img.SetGray(x, y, color.Gray{Y: value(float64(x)/float64(size), float64(y)/float64(size))})
+			}
+		}
+		return img
+	}
+	across := func(x, y float64) uint8 { return uint8(x * 255) }
+	down := func(x, y float64) uint8 { return uint8(y * 255) }
+	if !samePicture(draw(240, across), draw(640, across)) {
+		t.Error("two sizes of one picture should match")
+	}
+	if samePicture(draw(240, across), draw(640, down)) {
+		t.Error("different pictures should not match")
+	}
+}
+
+func TestThreadsPictureBelongsToTheUser(t *testing.T) {
+	got := threadsPictureURL(page(t, `{"users":[
+		{"username":"someone","hd_profile_pic_versions":[{"width":1080,"url":"https://i/wrong"}]},
+		{"username":"NASA","hd_profile_pic_versions":[{"width":320,"url":"https://i/320"},{"width":640,"url":"https://i/640"}]},
+		{"username":"nasa","hd_profile_pic_versions":null}]}`), "nasa")
+	if got != "https://i/640" {
+		t.Errorf("got %q", got)
 	}
 }

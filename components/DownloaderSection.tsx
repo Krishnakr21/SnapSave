@@ -35,6 +35,14 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
     setIsParsing(false);
   }, [activeTab]);
 
+  // Bring new results to the top of the screen. A highlight can be a hundred
+  // items long, and the browser would otherwise stay part-way down the list.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const isOpeningHighlight = isParsing && highlightList !== null;
+  useEffect(() => {
+    if (parsedMedia || isOpeningHighlight) resultsRef.current?.scrollIntoView({ block: 'start' });
+  }, [parsedMedia, isOpeningHighlight]);
+
   const isUsernameTool = activeTab === 'story' || activeTab === 'profile' || activeTab === 'highlights';
 
   const handlePaste = async () => {
@@ -137,12 +145,6 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
       desc: 'Paste any Instagram link or profile URL to download HD Video, Cover Picture, Profile Picture, and Audio MP3 all together.',
       placeholder: 'Paste Instagram link here (e.g. https://www.instagram.com/reel/... or profile URL)',
     },
-    video: {
-      title: 'Instagram IGTV Video Downloader',
-      highlight: 'Download HD IGTV & Long Videos',
-      desc: 'Save Instagram IGTV and long videos in original Full HD 1080p and 4K MP4 format without watermarks.',
-      placeholder: 'Paste Instagram IGTV or video link here (e.g. https://www.instagram.com/tv/... or /p/...)',
-    },
     reels: {
       title: 'Instagram Reels Downloader',
       highlight: 'Fast 4K Reels Saver',
@@ -158,7 +160,7 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
     story: {
       title: 'Instagram Story Downloader',
       highlight: 'Anonymous Story Viewer & Saver',
-      desc: 'View and save active public Instagram stories anonymously by username.',
+      desc: 'View and save active public Instagram stories by username or story link.',
       placeholder: 'Enter Instagram username or profile link (e.g. cristiano or @cristiano)',
     },
     audio: {
@@ -269,6 +271,7 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
           </div>
         </div>
 
+        <div ref={resultsRef} className="space-y-8 scroll-mt-4 lg:scroll-mt-36 xl:scroll-mt-28">
         {/* Live Parsing Step Loader */}
         {isParsing && (
           <div className="glass-panel p-6 rounded-3xl border border-white/10 space-y-4 max-w-md mx-auto animate-in fade-in duration-300">
@@ -332,6 +335,7 @@ export default function DownloaderSection({ activeTab, setActiveTab }: Downloade
             }}
           />
         )}
+        </div>
       </div>
     </section>
   );

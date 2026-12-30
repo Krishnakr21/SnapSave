@@ -150,33 +150,6 @@ func (s *ParserService) ParseProfile(input string) (*models.MediaItem, string, e
 	}, "", nil
 }
 
-// ParseStory needs a session on the server: Instagram shows signed-out
-// visitors a sign-up page in place of the story. Visitors never sign in.
-func (s *ParserService) ParseStory(input string) (*models.MediaItem, string, error) {
-	username, mediaID := s.extractStoryParts(input)
-	user, code, err := s.fetchPublicProfile(username)
-	if err != nil {
-		return nil, code, err
-	}
-	// Checked first so the server's account can never expose a private story
-	// that it happens to be allowed to see.
-	if user.IsPrivate {
-		return nil, "ERR_PRIVATE", errors.New("Stories cannot be viewed for private accounts.")
-	}
-	if mediaID == "" && !user.hasActiveStory() {
-		return nil, "ERR_NO_STORY", fmt.Errorf("@%s has no active story right now.", user.Username)
-	}
-	if !s.HasIGSession() {
-		return nil, "ERR_UNAVAILABLE", errors.New("Story downloads are not available yet. Highlights from this account can be downloaded.")
-	}
-	if reDigitsOnly.MatchString(mediaID) {
-		if item, _, err := s.fetchStoryByMediaID(user, mediaID); err == nil {
-			return item, "", nil
-		}
-	}
-	return s.fetchUserStoriesAuthed(user, mediaID)
-}
-
 // ParseHighlights opens one album from its link, or lists an account's albums.
 func (s *ParserService) ParseHighlights(input string) (*models.MediaItem, string, error) {
 	if s.classifyURL(input) == linkHighlight {

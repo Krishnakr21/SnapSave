@@ -23,7 +23,7 @@ export default function Footer({ setActiveTab }: FooterProps) {
               </span>
             </div>
             <p className="text-xs text-gray-400 leading-relaxed">
-              SnapSave is the premier free online Instagram downloader tool to download videos, reels, photos, stories, and IGTV content in full HD 1080p and 4K quality.
+              SnapSave is the premier free online Instagram downloader tool to download videos, reels, photos and stories in full HD 1080p and 4K quality.
             </p>
           </div>
 
@@ -31,11 +31,6 @@ export default function Footer({ setActiveTab }: FooterProps) {
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-white uppercase tracking-wider">Instagram Tools</h4>
             <ul className="space-y-2 text-xs">
-              <li>
-                <button onClick={() => setActiveTab('video')} className="hover:text-brand-400 transition-colors">
-                  Instagram IGTV Video Downloader
-                </button>
-              </li>
               <li>
                 <button onClick={() => setActiveTab('reels')} className="hover:text-brand-400 transition-colors">
                   Instagram Reels Downloader
@@ -49,6 +44,11 @@ export default function Footer({ setActiveTab }: FooterProps) {
               <li>
                 <button onClick={() => setActiveTab('story')} className="hover:text-brand-400 transition-colors">
                   Instagram Story Downloader
+                </button>
+              </li>
+              <li>
+                <button onClick={() => setActiveTab('highlights')} className="hover:text-brand-400 transition-colors">
+                  Instagram Highlights Downloader
                 </button>
               </li>
               <li>

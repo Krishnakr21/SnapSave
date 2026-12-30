@@ -6,7 +6,7 @@ export default function SeoStructuredData() {
     '@type': 'WebApplication',
     'name': 'SnapSave - Best Instagram Video & Reels Downloader',
     'url': 'https://snapsave.app',
-    'description': 'Free online Instagram Downloader to download Instagram videos, Reels, Photos, Stories, Highlights, and IGTV in High Definition 4K/1080p.',
+    'description': 'Free online Instagram Downloader to download Instagram videos, Reels, Photos, Stories and Highlights in High Definition 4K/1080p.',
     'applicationCategory': 'MultimediaApplication',
     'operatingSystem': 'All (Windows, macOS, Linux, iOS, Android)',
     'offers': {
@@ -30,7 +30,7 @@ export default function SeoStructuredData() {
         'name': 'What is SnapSave?',
         'acceptedAnswer': {
           '@type': 'Answer',
-          'text': 'SnapSave is the ultimate online tool to download Instagram Videos, Reels, Photos, Stories, IGTV, and Audio files directly to your phone, tablet, or desktop in original full high resolution (1080p / 4K) for 100% free without installing any app.',
+          'text': 'SnapSave is the ultimate online tool to download Instagram Videos, Reels, Photos, Stories and Audio files directly to your phone, tablet, or desktop in original full high resolution (1080p / 4K) for 100% free without installing any app.',
         },
       },
       {

@@ -12,7 +12,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: 'SnapSave - Best Instagram Downloader | Download Reels, Videos, Photos & Stories 4K/HD',
   description:
-    'Free online Instagram Downloader tool by SnapSave. Download Instagram Videos, Reels, Photos, Stories, IGTV & MP3 Audio in original high definition 1080p and 4K without watermark or login.',
+    'Free online Instagram Downloader tool by SnapSave. Download Instagram Videos, Reels, Photos, Stories & MP3 Audio in original high definition 1080p and 4K without watermark or login.',
   keywords: [
     'SnapSave',
     'Instagram Downloader',

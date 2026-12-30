@@ -59,6 +59,24 @@ function PreviewImage({ url, ...props }: { url?: string } & React.ImgHTMLAttribu
   );
 }
 
+// Shows the cover, and loads the video only when someone presses play
+function PreviewVideo({ url, cover, label }: { url: string; cover?: string; label: string }) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  if (isPlaying) {
+    return <video src={previewUrl(url)} poster={previewUrl(cover)} controls autoPlay playsInline className="w-full h-full object-contain" />;
+  }
+  return (
+    <button type="button" onClick={() => setIsPlaying(true)} aria-label={`Play ${label}`} className="group/play relative block w-full h-full">
+      {cover && <PreviewImage url={cover} alt="" loading="lazy" className="w-full h-full object-contain" />}
+      <span className="absolute inset-0 flex items-center justify-center">
+        <span className="w-14 h-14 rounded-full bg-black/60 backdrop-blur-md border border-white/30 flex items-center justify-center transition-transform group-hover/play:scale-110">
+          <Play className="w-6 h-6 text-white fill-white ml-0.5" />
+        </span>
+      </span>
+    </button>
+  );
+}
+
 interface MediaResultCardProps {
   media: MediaItem;
   activeTab?: string;
@@ -219,14 +237,7 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset, onO
                   {/* Media Preview Box */}
                   <div className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-inner flex items-center justify-center">
                     {isVideo ? (
-                      <video
-                        src={previewUrl(slide.url)}
-                        poster={previewUrl(slide.thumb)}
-                        controls
-                        preload="none"
-                        playsInline
-                        className="w-full h-full object-contain"
-                      />
+                      <PreviewVideo url={slide.url} cover={slide.thumb} label={`item ${idx + 1}`} />
                     ) : (
                       <PreviewImage
                         url={slide.thumb || slide.url}
@@ -360,13 +371,10 @@ export default function MediaResultCard({ media, activeTab = 'all', onReset, onO
                 </div>
               ) : media.type === 'reel' || media.type === 'video' || (media.slides && media.slides[activeSlideIndex]?.type === 'video') ? (
                 <div className="relative w-full max-w-sm aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border border-white/10 shadow-2xl">
-                  <video
-                    src={previewUrl(media.slides ? media.slides[activeSlideIndex]?.url : media.qualityOptions[0]?.url)}
-                    poster={previewUrl(media.slides ? media.slides[activeSlideIndex]?.thumb : media.authorAvatar)}
-                    controls
-                    preload="none"
-                    playsInline
-                    className="w-full h-full object-contain"
+                  <PreviewVideo
+                    url={media.slides?.[activeSlideIndex]?.url || media.qualityOptions[0]?.url}
+                    cover={media.slides?.[activeSlideIndex]?.thumb || media.authorAvatar}
+                    label="video"
                   />
                   <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-semibold flex items-center space-x-1.5 pointer-events-none">
                     <Film className="w-3.5 h-3.5 text-brand-400" />

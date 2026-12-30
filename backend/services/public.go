@@ -5,7 +5,6 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"regexp"
@@ -156,6 +155,33 @@ func decodeEmbedded(page, key string, out any) (ok, seen bool) {
 	return false, seen
 }
 
+// visitEmbedded calls visit for every object in the page's embedded JSON that
+// has the given key.
+func visitEmbedded(page, key string, visit func(map[string]any)) {
+	var walk func(node any)
+	walk = func(node any) {
+		switch n := node.(type) {
+		case map[string]any:
+			if _, exists := n[key]; exists {
+				visit(n)
+			}
+			for _, child := range n {
+				walk(child)
+			}
+		case []any:
+			for _, child := range n {
+				walk(child)
+			}
+		}
+	}
+	for _, m := range reEmbeddedJSON.FindAllStringSubmatch(page, -1) {
+		var tree any
+		if strings.Contains(m[1], `"`+key+`"`) && json.Unmarshal([]byte(m[1]), &tree) == nil {
+			walk(tree)
+		}
+	}
+}
+
 func findKey(node any, key string) (value any, found bool) {
 	var children []any
 	switch n := node.(type) {
@@ -236,7 +262,7 @@ func sizeLabel(w, h int) string {
 func (m publicMedia) slide(filename string) (models.Slide, bool) {
 	cover := ""
 	if len(m.ImageVersions2.Candidates) > 0 {
-		cover = m.ImageVersions2.Candidates[0].URL // listed largest first
+		cover = m.ImageVersions2.Candidates[0].URL // largest first
 	}
 
 	if len(m.VideoVersions) > 0 {
@@ -435,27 +461,6 @@ func (u *publicUser) displayName() string {
 		return u.FullName
 	}
 	return u.Username
-}
-
-var (
-	reOgImage     = regexp.MustCompile(`<meta property="og:image" content="([^"]+)"`)
-	reServedAtMax = regexp.MustCompile(`[?&]stp=[^&]*_s(\d+)x(\d+)`)
-)
-
-// largestProfilePicture returns the biggest picture signed-out visitors are
-// given. The account's story page shares a larger one than its profile page.
-func (s *ParserService) largestProfilePicture(user *publicUser) (picture, resolution string) {
-	picture = user.ProfilePicURL
-	if page, _, err := s.fetchPublicPage(fmt.Sprintf("https://www.instagram.com/stories/%s/", user.Username)); err == nil {
-		// "-19/" marks profile pictures, so a story cover is never used by mistake
-		if m := reOgImage.FindStringSubmatch(page); m != nil && strings.Contains(m[1], "-19/") {
-			picture = html.UnescapeString(m[1])
-		}
-	}
-	if m := reServedAtMax.FindStringSubmatch(picture); m != nil {
-		resolution = m[1] + "×" + m[2]
-	}
-	return picture, resolution
 }
 
 // hasActiveStory is true when the newest story is under 24 hours old.
