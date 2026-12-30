@@ -54,22 +54,13 @@ type ParserService struct {
 	igCSRFToken string
 	igDSUserID  string
 
-	accountReplies replyCache
+	accountReels reelCache
 }
 
 func NewParserService() *ParserService {
 	sessionID := strings.TrimSpace(os.Getenv("INSTAGRAM_SESSION_ID"))
-	if sessionID == "" {
-		sessionID = ""
-	}
 	csrfToken := strings.TrimSpace(os.Getenv("INSTAGRAM_CSRF_TOKEN"))
-	if csrfToken == "" {
-		csrfToken = ""
-	}
 	dsUserID := strings.TrimSpace(os.Getenv("INSTAGRAM_DS_USER_ID"))
-	if dsUserID == "" {
-		dsUserID = ""
-	}
 
 	return &ParserService{
 		client: &http.Client{

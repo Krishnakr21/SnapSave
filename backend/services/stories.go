@@ -36,7 +36,7 @@ func (s *ParserService) ParseStory(input string) (*models.MediaItem, string, err
 		return nil, "ERR_UNAVAILABLE", errors.New(message)
 	}
 
-	reel, err := s.accountReel(user.PK.String())
+	reel, err := s.accountStories(user)
 	if err != nil {
 		return nil, "ERR_UNAVAILABLE", errAccount
 	}

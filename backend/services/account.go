@@ -1,12 +1,9 @@
 package services
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -29,108 +26,107 @@ type storyItem struct {
 	ID string `json:"id"` // "<media id>_<account id>"
 }
 
-// accountReel returns one account's stories (its number) or one highlight
-// ("highlight:<id>").
-func (s *ParserService) accountReel(reelID string) (accountReel, error) {
-	body, err := s.accountGet("https://i.instagram.com/api/v1/feed/reels_media/?reel_ids=" + reelID)
+// accountStories returns an account's current stories.
+func (s *ParserService) accountStories(user *publicUser) (accountReel, error) {
+	page := "https://www.instagram.com/stories/" + user.Username + "/"
+	return s.accountReel(page, func(html string) accountReel {
+		var data struct {
+			Reels []accountReel `json:"reels_media"`
+		}
+		decodeEmbedded(html, "xdt_api__v1__feed__reels_media", &data)
+		for _, reel := range data.Reels {
+			if strings.EqualFold(reel.User.Username, user.Username) {
+				return reel
+			}
+		}
+		return accountReel{}
+	})
+}
+
+func (s *ParserService) accountHighlight(id string) (accountReel, error) {
+	page := "https://www.instagram.com/stories/highlights/" + id + "/"
+	return s.accountReel(page, func(html string) accountReel {
+		reel, _ := highlightOnPage(html)
+		return reel
+	})
+}
+
+// accountReel opens a page with the connected account and reads one reel from
+// it. Results are kept for a while, so visitors opening the same story do not
+// each cost the account a request.
+func (s *ParserService) accountReel(pageURL string, read func(html string) accountReel) (accountReel, error) {
+	if reel, ok := s.accountReels.get(pageURL); ok {
+		return reel, nil
+	}
+	html, err := s.accountPage(pageURL)
 	if err != nil {
+		log.Printf("the connected Instagram account did not work: %v", err)
 		return accountReel{}, err
 	}
-	var reply struct {
-		Reels map[string]accountReel `json:"reels"`
-	}
-	if err := json.Unmarshal(body, &reply); err != nil {
-		log.Printf("unexpected reply for a story or highlight: %v", err)
-		return accountReel{}, err
-	}
-	return reply.Reels[reelID], nil
+	reel := read(html)
+	s.accountReels.put(pageURL, reel)
+	return reel, nil
 }
 
 // AccountUsername asks Instagram which account is connected.
 func (s *ParserService) AccountUsername() (string, error) {
-	id, _, _ := strings.Cut(strings.ReplaceAll(s.igSessionID, "%3A", ":"), ":")
-	if !reDigitsOnly.MatchString(id) {
-		return "", errors.New("this does not look like an Instagram sessionid")
-	}
-	body, err := s.accountGet("https://i.instagram.com/api/v1/users/" + id + "/info/")
-	if err != nil {
-		return "", err
-	}
-	var reply struct {
-		User publicUser `json:"user"`
-	}
-	if err := json.Unmarshal(body, &reply); err != nil || reply.User.Username == "" {
-		return "", errors.New("Instagram did not say which account this is")
-	}
-	return reply.User.Username, nil
+	html, err := s.accountPage("https://www.instagram.com/accounts/edit/")
+	return signedInAs(html), err
 }
 
-func (s *ParserService) accountGet(url string) ([]byte, error) {
-	if body, ok := s.accountReplies.get(url); ok {
-		return body, nil
-	}
-	req, err := http.NewRequest("GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", publicUserAgent)
-	req.Header.Set("Accept", "*/*")
-	req.Header.Set("Origin", "https://www.instagram.com")
-	req.Header.Set("X-IG-App-ID", "936619743392459")
+func (s *ParserService) accountPage(pageURL string) (string, error) {
 	cookie := "sessionid=" + s.igSessionID
 	if s.igCSRFToken != "" {
-		req.Header.Set("X-CSRFToken", s.igCSRFToken)
 		cookie += "; csrftoken=" + s.igCSRFToken
 	}
 	if s.igDSUserID != "" {
 		cookie += "; ds_user_id=" + s.igDSUserID
 	}
-	req.Header.Set("Cookie", cookie)
-
-	resp, err := s.client.Do(req)
+	html, code, err := s.fetchPage(pageURL, cookie)
 	if err != nil {
-		return nil, err
+		return "", fmt.Errorf("%s: %w", code, err)
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPageBytes))
-	if err != nil {
-		return nil, err
+	if signedInAs(html) == "" {
+		return "", errors.New("Instagram no longer accepts this login, or wants the account to confirm itself")
 	}
-	if resp.StatusCode != http.StatusOK || !json.Valid(body) {
-		// Usually means the account was signed out, blocked or asked to confirm itself
-		log.Printf("the connected Instagram account was refused: status %d", resp.StatusCode)
-		return nil, fmt.Errorf("Instagram refused the connected account (status %d)", resp.StatusCode)
-	}
-	s.accountReplies.put(url, body)
-	return body, nil
+	return html, nil
 }
 
-// replyCache keeps replies for a few minutes, so visitors opening the same
-// story do not each cost the account a request.
-type replyCache struct {
+// signedInAs returns the name of the account a page was opened with. Only the
+// viewer's own details carry this larger picture field.
+func signedInAs(html string) (username string) {
+	visitEmbedded(html, "profile_pic_url_hd", func(viewer map[string]any) {
+		if name, _ := viewer["username"].(string); name != "" {
+			username = name
+		}
+	})
+	return username
+}
+
+type reelCache struct {
 	mu      sync.Mutex
-	entries map[string]cachedReply
+	entries map[string]cachedReel
 }
 
-type cachedReply struct {
-	body    []byte
+type cachedReel struct {
+	reel    accountReel
 	expires time.Time
 }
 
-const replyLifetime = 10 * time.Minute
+const reelLifetime = 10 * time.Minute
 
-func (c *replyCache) get(key string) ([]byte, bool) {
+func (c *reelCache) get(key string) (accountReel, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.entries[key]
-	return entry.body, ok && time.Now().Before(entry.expires)
+	return entry.reel, ok && time.Now().Before(entry.expires)
 }
 
-func (c *replyCache) put(key string, body []byte) {
+func (c *reelCache) put(key string, reel accountReel) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
-		c.entries = map[string]cachedReply{}
+		c.entries = map[string]cachedReel{}
 	}
 	now := time.Now()
 	for k, entry := range c.entries {
@@ -138,5 +134,5 @@ func (c *replyCache) put(key string, body []byte) {
 			delete(c.entries, k)
 		}
 	}
-	c.entries[key] = cachedReply{body, now.Add(replyLifetime)}
+	c.entries[key] = cachedReel{reel, now.Add(reelLifetime)}
 }

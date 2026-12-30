@@ -67,6 +67,9 @@ Paste it here and press Enter (it stays hidden): `)
 	for key, value := range values {
 		os.Setenv(key, value)
 	}
+	if !strings.Contains(session, "%3A") && !strings.Contains(session, ":") {
+		return errors.New("this does not look like an Instagram sessionid")
+	}
 	username, err := services.NewParserService().AccountUsername()
 	if err != nil {
 		return err

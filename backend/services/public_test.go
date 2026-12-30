@@ -91,16 +91,17 @@ func TestHighlight(t *testing.T) {
 // openHighlight fetches highlight 123, whose owner is private when private is set.
 func openHighlight(t *testing.T, session string, private bool, publicPage string) (*models.MediaItem, string, error) {
 	t.Helper()
-	reply := `{"reels_media":[],"reels":{"highlight:123":{"title":"Trip","user":{"pk":42,"username":"nasa"},"items":[
-		{"id":"1_42","media_type":1,"image_versions2":{"candidates":[{"url":"https://i/1","width":1080,"height":1920}]}}]}}}`
+	full := page(t, `{`+viewer+`,"xdt_api__v1__feed__reels_media__connection":{"edges":[{"node":{"title":"Trip","user":{"pk":42,"username":"nasa"},"items":[
+		{"id":"1_42","media_type":1,"image_versions2":{"candidates":[{"url":"https://i/1","width":1080,"height":1920}]}}]}}]}}`)
 	s := &ParserService{igSessionID: session, client: &http.Client{Transport: fakeInstagram(func(r *http.Request) (int, string) {
+		highlight := strings.Contains(r.URL.Path, "/highlights/")
 		switch {
-		case strings.Contains(r.URL.Path, "reels_media"):
-			if session == "" {
-				t.Error("the account was used although none is connected")
+		case r.Header.Get("Cookie") != "":
+			if session == "" || !highlight {
+				t.Errorf("the account was used to open %s", r.URL)
 			}
-			return 200, reply
-		case strings.Contains(r.URL.Path, "/highlights/"):
+			return 200, full
+		case highlight:
 			return 200, publicPage
 		}
 		return 200, profilePage(t, private, time.Now())
@@ -148,51 +149,60 @@ func profilePage(t *testing.T, private bool, newest time.Time) string {
 	return page(t, fmt.Sprintf(`{"xig_user_by_username":{"pk":"42","username":"nasa","is_private":%t,"latest_reel_media":%d}}`, private, newest.Unix()))
 }
 
+const viewer = `"viewer":{"data":{"username":"site_account","profile_pic_url_hd":"https://i/me"}}`
+
 func TestStories(t *testing.T) {
-	// Instagram sends reels_media as a list next to reels, and pk as a number
-	reply := `{"reels_media":[{"id":42}],"reels":{"42":{"id":42,"items":[
-		{"pk":1,"id":"1_42","media_type":1,"original_width":1080,"original_height":1920,"image_versions2":{"candidates":[{"url":"https://i/1","width":1080,"height":1920}]}},
-		{"pk":2,"id":"2_42","media_type":2,"has_audio":true,"image_versions2":{"candidates":[{"url":"https://i/2"}]},"video_versions":[{"url":"https://v/2","width":720,"height":1280}]}]}},"status":"ok"}`
-	apiCalls := 0
-	service := func(session string, private bool, newest time.Time, status int) *ParserService {
+	stories := page(t, `{`+viewer+`,"xdt_api__v1__feed__reels_media":{"reels_media":[{"user":{"pk":"42","username":"nasa"},"items":[
+		{"id":"1_42","media_type":1,"original_width":1080,"original_height":1920,"image_versions2":{"candidates":[{"url":"https://i/1","width":1080,"height":1920}]}},
+		{"id":"2_42","media_type":2,"has_audio":true,"image_versions2":{"candidates":[{"url":"https://i/2"}]},"video_versions":[{"url":"https://v/2"}]}]}]}}`)
+	signedOut := page(t, `{"viewer":null}`)
+
+	accountUses := 0
+	service := func(session string, private bool, newest time.Time, accountPage string) *ParserService {
 		return &ParserService{igSessionID: session, client: &http.Client{Transport: fakeInstagram(func(r *http.Request) (int, string) {
-			if strings.Contains(r.URL.Path, "reels_media") {
-				apiCalls++
-				return status, reply
-			}
 			if r.Header.Get("Cookie") != "" {
-				t.Error("the account was used to read a public page")
+				accountUses++
+				if r.URL.Path != "/stories/nasa/" {
+					t.Errorf("the account was used to open %s", r.URL)
+				}
+				return 200, accountPage
 			}
 			return 200, profilePage(t, private, newest)
 		})}}
 	}
 	now := time.Now()
 
-	item, _, err := service("test", false, now, 200).ParseStory("https://www.instagram.com/stories/nasa/2/")
-	if err != nil {
-		t.Fatal(err)
+	s := service("test", false, now, stories)
+	for range 2 {
+		item, _, err := s.ParseStory("https://www.instagram.com/stories/nasa/2/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(item.Slides) != 2 || item.Slides[0].URL != "https://v/2" || !item.Slides[0].HasAudio || item.Slides[1].Resolution != "1080×1920" {
+			t.Errorf("linked story should come first: %+v", item.Slides)
+		}
 	}
-	if len(item.Slides) != 2 || item.Slides[0].URL != "https://v/2" || !item.Slides[0].HasAudio || item.Slides[1].Resolution != "1080×1920" {
-		t.Errorf("linked story should come first: %+v", item.Slides)
+	if accountUses != 1 {
+		t.Errorf("opening one story twice used the account %d times, want 1", accountUses)
 	}
 
-	apiCalls = 0
+	accountUses = 0
 	for name, tc := range map[string]struct {
 		s    *ParserService
 		code string
 	}{
-		"private account": {service("test", true, now, 200), "ERR_PRIVATE"},
-		"nothing active":  {service("test", false, now.Add(-25*time.Hour), 200), "ERR_NO_STORY"},
-		"no session":      {service("", false, now, 200), "ERR_UNAVAILABLE"},
+		"private account": {service("test", true, now, stories), "ERR_PRIVATE"},
+		"nothing active":  {service("test", false, now.Add(-25*time.Hour), stories), "ERR_NO_STORY"},
+		"no account":      {service("", false, now, stories), "ERR_UNAVAILABLE"},
 	} {
 		if _, code, err := tc.s.ParseStory("nasa"); err == nil || code != tc.code {
 			t.Errorf("%s: got %q, %v; want %s", name, code, err, tc.code)
 		}
 	}
-	if apiCalls != 0 {
-		t.Errorf("the account was used %d times when it should not be", apiCalls)
+	if accountUses != 0 {
+		t.Errorf("the account was used %d times when it should not be", accountUses)
 	}
-	if _, code, _ := service("test", false, now, 403).ParseStory("nasa"); code != "ERR_UNAVAILABLE" {
+	if _, code, _ := service("test", false, now, signedOut).ParseStory("nasa"); code != "ERR_UNAVAILABLE" {
 		t.Errorf("signed-out account: got %q", code)
 	}
 }

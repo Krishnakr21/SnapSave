@@ -16,7 +16,7 @@ func (s *ParserService) fetchHighlight(id string) (*models.MediaItem, string, er
 		return nil, code, err
 	}
 
-	reel, seen := publicHighlight(page)
+	reel, seen := highlightOnPage(page)
 	if len(reel.Items) > 0 {
 		return buildHighlight(reel, id)
 	}
@@ -27,7 +27,7 @@ func (s *ParserService) fetchHighlight(id string) (*models.MediaItem, string, er
 		return nil, "ERR_UNAVAILABLE", errors.New("Instagram only shows this highlight to signed-in accounts, so this site cannot open it yet.")
 	}
 
-	reel, err = s.accountReel("highlight:" + id)
+	reel, err = s.accountHighlight(id)
 	if err != nil {
 		return nil, "ERR_UNAVAILABLE", errAccount
 	}
@@ -47,9 +47,9 @@ func (s *ParserService) fetchHighlight(id string) (*models.MediaItem, string, er
 	return buildHighlight(reel, id)
 }
 
-// publicHighlight reads an album from Instagram's page. seen is true when the
+// highlightOnPage reads an album from Instagram's page. seen is true when the
 // page is a highlight page, even if its contents were held back.
-func publicHighlight(page string) (reel accountReel, seen bool) {
+func highlightOnPage(page string) (reel accountReel, seen bool) {
 	var data struct {
 		Edges []struct {
 			Node accountReel `json:"node"`

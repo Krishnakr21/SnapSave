@@ -79,7 +79,12 @@ type publicPost struct {
 	} `json:"caption"`
 }
 
-func (s *ParserService) fetchPublicPage(pageURL string) (string, string, error) {
+// fetchPublicPage loads a page as a signed-out visitor.
+func (s *ParserService) fetchPublicPage(pageURL string) (page, code string, err error) {
+	return s.fetchPage(pageURL, "")
+}
+
+func (s *ParserService) fetchPage(pageURL, cookie string) (string, string, error) {
 	req, err := http.NewRequest("GET", pageURL, nil)
 	if err != nil {
 		return "", "ERR_SERVER", errors.New("Unable to process request.")
@@ -88,6 +93,9 @@ func (s *ParserService) fetchPublicPage(pageURL string) (string, string, error) 
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "en-us,en;q=0.5")
 	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {
