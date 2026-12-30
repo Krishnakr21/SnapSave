@@ -77,7 +77,6 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} dark`}>
       <head>
         <SeoStructuredData />
-        <link rel="icon" href="/favicon.ico" sizes="any" />
       </head>
       <body className="bg-slate-950 text-gray-100 antialiased selection:bg-brand-500 selection:text-white min-h-screen flex flex-col justify-between">
         {children}
